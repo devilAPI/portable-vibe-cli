@@ -1550,7 +1550,7 @@ cat > "$WORK/.env" <<'__VIBE_EMBED_13__'
 # ============================================================================
 # Mistral Vibe portable stick - credentials file (.env)
 # ============================================================================
-# This file sits NEXT TO vibe-cli.exe / vibe-cli-linux-amd64.exe on the stick.
+# This file sits NEXT TO vibe-cli.exe / vibe-cli-linux-amd64 on the stick.
 # The portable launcher loads it automatically at startup and exports the
 # variables into vibe - so you can save a token here and log in without
 # typing anything on the host machine.
