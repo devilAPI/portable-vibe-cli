@@ -1,0 +1,135 @@
+name: Build portable vibe-cli release
+
+on:
+  schedule:
+    # Check for new mistralai/mistral-vibe releases every 6 hours.
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'vibe version to build (empty = latest upstream release)'
+        required: false
+        default: ''
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - 'vibe-stick-update.sh'
+      - '.github/workflows/build-release.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: portable-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Resolve target vibe version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$REQUESTED" ]; then
+            ver="$REQUESTED"
+          else
+            ver=$(gh api repos/mistralai/mistral-vibe/releases/latest --jq '.tag_name')
+          fi
+          ver="${ver#v}"
+          current=$(cat VERSION 2>/dev/null || true)
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          if [ "$ver" = "$current" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Target vibe version: $ver (repo pin: ${current:-none})"
+
+      - name: Sync repo version pin
+        if: steps.version.outputs.changed == 'true'
+        env:
+          NEW_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "$NEW_VERSION" > VERSION
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION
+          git commit -m "Sync vibe version pin to $NEW_VERSION"
+          git push
+
+      - name: Decide whether to build
+        id: decide
+        env:
+          CHANGED: ${{ steps.version.outputs.changed }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Build when the upstream version changed, on manual dispatch, or on
+          # push to the build inputs. Scheduled runs with no change do nothing.
+          if [ "$CHANGED" = "true" ] || [ "$EVENT" != "schedule" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build portable stick files
+        if: steps.decide.outputs.build == 'true'
+        env:
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          chmod +x vibe-stick-update.sh
+          out="$RUNNER_TEMP/stick"
+          mkdir -p "$out"
+          ./vibe-stick-update.sh "$out" --allow-dir --version "$BUILD_VERSION"
+          echo "--- built files ---"
+          ls -la "$out"
+
+      - name: Package zip
+        if: steps.decide.outputs.build == 'true'
+        env:
+          VER: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/stick"
+          zip -q -r "$RUNNER_TEMP/portable-vibe-cli-$VER.zip" \
+            vibe-cli.exe vibe-cli-linux-amd64.exe cleanup-credentials.exe cleanup-credentials.sh .env
+          ls -la "$RUNNER_TEMP"/*.zip
+
+      - name: Publish GitHub release
+        if: steps.decide.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/stick"
+          tag="v$VER"
+          notes="Automatic portable build of [mistral-vibe](https://github.com/mistralai/mistral-vibe) $VER.
+
+          Files:
+          - \`vibe-cli.exe\` — Windows x86-64 (double-click; OIDC sign-in disabled by default, API-key auth)
+          - \`vibe-cli-linux-amd64.exe\` — Linux x86-64 (glibc >= 2.28)
+          - \`cleanup-credentials.exe\` / \`cleanup-credentials.sh\` — remove vibe credentials from the host keyring
+          - \`.env\` — stick credentials file; save \`MISTRAL_API_KEY=...\` to log in automatically
+          - \`portable-vibe-cli-$VER.zip\` — all of the above zipped
+
+          Built by \`vibe-stick-update.sh\` in this repo; every download is SHA-256-verified against the official release digests and the result is smoke-tested before packaging."
+
+          assets=(vibe-cli.exe vibe-cli-linux-amd64.exe cleanup-credentials.exe cleanup-credentials.sh .env "$RUNNER_TEMP/portable-vibe-cli-$VER.zip")
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" --title "Portable vibe-cli $VER" --notes "$notes"
+          fi
+          echo "Released $tag"
