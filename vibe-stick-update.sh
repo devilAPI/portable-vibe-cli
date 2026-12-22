@@ -7,7 +7,9 @@
 # release artifacts (default: vibe 3.2.7, components pinned by SHA-256) and
 # atomically replaces the stick files:
 #   vibe-cli.exe               Windows x86-64 portable launcher
-#   vibe-cli-linux-amd64.exe   Linux x86-64 portable launcher
+#   vibe-cli-linux-amd64        Linux x86-64 portable launcher (no .exe suffix:
+#                               on vfat showexec mounts, chmod +x after copying
+#                               to a Linux disk — the stick run-test is skipped there)
 #   cleanup-credentials.exe    Windows credential cleanup
 #   cleanup-credentials.sh     Linux/macOS credential cleanup
 #   .env                       stick credentials file (examples, inert)
@@ -149,7 +151,7 @@ fi
 # ---- pre-existing stick files (checked before any download) -----------------
 echo "==> checking existing stick files"
 need_force=0
-for f in vibe-cli.exe vibe-cli-linux-amd64.exe; do
+for f in vibe-cli.exe vibe-cli-linux-amd64; do
   if [ -e "$STICK/$f" ] && [ "$(tail -c 24 "$STICK/$f" 2>/dev/null | head -c 8)" != "VIBECLIP" ]; then
     echo "warning: $STICK/$f exists but is not a portable vibe-cli build" >&2
     need_force=1
@@ -171,7 +173,7 @@ fi
 # ---- work dir, lock, exit trap ---------------------------------------------
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/vibe-stick-update.XXXXXX")
 PHASE=build
-FILES="vibe-cli.exe vibe-cli-linux-amd64.exe cleanup-credentials.exe cleanup-credentials.sh .env"
+FILES="vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh .env"
 
 on_exit() {
   rc=$?
@@ -1678,9 +1680,9 @@ echo "==> building launchers (Go, offline)"
   go build -trimpath -ldflags "-s -w -X main.version=$VERSION -X main.payloadHash=$HASH_W" -o "$WORK/launcher-windows.exe" .)
 
 echo "==> assembling single-file binaries"
-"$PK" append "$WORK/launcher-linux" "$WORK/payload-linux.zip" "$WORK/vibe-cli-linux-amd64.exe"
+"$PK" append "$WORK/launcher-linux" "$WORK/payload-linux.zip" "$WORK/vibe-cli-linux-amd64"
 "$PK" append "$WORK/launcher-windows.exe" "$WORK/payload-windows.zip" "$WORK/vibe-cli.exe"
-chmod 755 "$WORK/vibe-cli-linux-amd64.exe" "$WORK/vibe-cli.exe"
+chmod 755 "$WORK/vibe-cli-linux-amd64" "$WORK/vibe-cli.exe"
 
 echo "==> building cleanup tool"
 (cd "$SRC/cleanup" && go mod init vibe-cleanup >/dev/null 2>&1 || true)
@@ -1690,13 +1692,13 @@ chmod 755 "$WORK/cleanup-credentials.exe"
 
 # ---- verify build outputs -----------------------------------------------------
 echo "==> verifying build outputs"
-[ "$(head -c 4 "$WORK/vibe-cli-linux-amd64.exe" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] \
+[ "$(head -c 4 "$WORK/vibe-cli-linux-amd64" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] \
   || { echo "error: Linux output is not an ELF binary" >&2; exit 1; }
 [ "$(head -c 2 "$WORK/vibe-cli.exe")" = "MZ" ] \
   || { echo "error: Windows output is not a PE binary" >&2; exit 1; }
 [ "$(head -c 2 "$WORK/cleanup-credentials.exe")" = "MZ" ] \
   || { echo "error: cleanup output is not a PE binary" >&2; exit 1; }
-for f in vibe-cli.exe vibe-cli-linux-amd64.exe; do
+for f in vibe-cli.exe vibe-cli-linux-amd64; do
   [ "$(tail -c 24 "$WORK/$f" | head -c 8)" = "VIBECLIP" ] \
     || { echo "error: $f is missing its payload footer" >&2; exit 1; }
 done
@@ -1705,7 +1707,7 @@ if [ "$RUN_TEST" = 1 ] && [ "$(uname -s)" = "Linux" ] && [ "$(uname -m)" = "x86_
   echo "==> smoke test: executing the built Linux binary"
   mkdir -p "$WORK/testhome" "$WORK/testcache"
   out=$(env -i HOME="$WORK/testhome" XDG_CACHE_HOME="$WORK/testcache" PATH="/usr/bin:/bin" \
-    "$WORK/vibe-cli-linux-amd64.exe" --version 2>"$WORK/test.err" | head -1)
+    "$WORK/vibe-cli-linux-amd64" --version 2>"$WORK/test.err" | head -1)
   if [ "$out" != "vibe $VERSION" ]; then
     echo "error: smoke test failed (got: '$out')" >&2
     sed 's/^/  /' "$WORK/test.err" >&2
@@ -1748,16 +1750,22 @@ for f in $FILES; do
 done
 
 if [ "$RUN_TEST" = 1 ] && [ "$(uname -s)" = "Linux" ] && [ "$(uname -m)" = "x86_64" ]; then
-  echo "==> smoke test: executing the installed Linux binary from the stick"
-  mkdir -p "$WORK/testhome2" "$WORK/testcache2"
-  out=$(env -i HOME="$WORK/testhome2" XDG_CACHE_HOME="$WORK/testcache2" PATH="/usr/bin:/bin" \
-    "$STICK/vibe-cli-linux-amd64.exe" --version 2>/dev/null | head -1)
-  if [ "$out" != "vibe $VERSION" ]; then
-    echo "error: stick run test failed (got: '$out')" >&2
-    exit 1
+  FSTYPE=$(stat -f -c %T "$STICK" 2>/dev/null || echo unknown)
+  if [ "$FSTYPE" = "vfat" ] || [ "$FSTYPE" = "msdos" ]; then
+    echo "==> skipping stick run test on $FSTYPE (extension-less binaries are not"
+    echo "    executable on showexec mounts; chmod +x after copying to a Linux disk)"
+  else
+    echo "==> smoke test: executing the installed Linux binary from the stick"
+    mkdir -p "$WORK/testhome2" "$WORK/testcache2"
+    out=$(env -i HOME="$WORK/testhome2" XDG_CACHE_HOME="$WORK/testcache2" PATH="/usr/bin:/bin" \
+      "$STICK/vibe-cli-linux-amd64" --version 2>/dev/null | head -1)
+    if [ "$out" != "vibe $VERSION" ]; then
+      echo "error: stick run test failed (got: '$out')" >&2
+      exit 1
+    fi
+    echo "    ok: $out"
+    rm -rf "$WORK/testhome2" "$WORK/testcache2"
   fi
-  echo "    ok: $out"
-  rm -rf "$WORK/testhome2" "$WORK/testcache2"
 fi
 
 PHASE=done

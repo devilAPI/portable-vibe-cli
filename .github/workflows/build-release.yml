@@ -103,7 +103,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/stick"
           zip -q -r "$RUNNER_TEMP/portable-vibe-cli-$VER.zip" \
-            vibe-cli.exe vibe-cli-linux-amd64.exe cleanup-credentials.exe cleanup-credentials.sh .env
+            vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh .env
           ls -la "$RUNNER_TEMP"/*.zip
 
       - name: Publish GitHub release
@@ -120,7 +120,7 @@ jobs:
 
           Files:
           - \`vibe-cli.exe\` — Windows x86-64 (double-click; OIDC sign-in disabled by default, API-key auth)
-          - \`vibe-cli-linux-amd64.exe\` — Linux x86-64 (glibc >= 2.28)
+          - \`vibe-cli-linux-amd64\` — Linux x86-64 (glibc >= 2.28; on vfat sticks, chmod +x after copying to a Linux disk)
           - \`cleanup-credentials.exe\` / \`cleanup-credentials.sh\` — remove vibe credentials from the host keyring
           - \`.env\` — stick credentials file; save \`MISTRAL_API_KEY=...\` to log in automatically
             (GitHub renames this asset to \`default.env\` on download — rename it back to \`.env\`;
@@ -129,7 +129,7 @@ jobs:
 
           Built by \`vibe-stick-update.sh\` in this repo; every download is SHA-256-verified against the official release digests and the result is smoke-tested before packaging."
 
-          assets=(vibe-cli.exe vibe-cli-linux-amd64.exe cleanup-credentials.exe cleanup-credentials.sh .env "$RUNNER_TEMP/portable-vibe-cli-$VER.zip")
+          assets=(vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh .env "$RUNNER_TEMP/portable-vibe-cli-$VER.zip")
           if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --clobber --repo "$REPO"
           else

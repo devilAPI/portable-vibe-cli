@@ -22,7 +22,7 @@ Manual trigger: **Actions → Build portable vibe-cli release → Run workflow**
 | File | Purpose |
 |---|---|
 | `vibe-cli.exe` | Windows x86-64 portable launcher (double-click). OIDC sign-in is disabled by default (`VIBE_CLI_OIDC_ENABLED=0`) because the OIDC flow is broken on Windows; vibe uses API-key auth. Set `VIBE_CLI_OIDC_ENABLED=1` to re-enable. |
-| `vibe-cli-linux-amd64.exe` | Linux x86-64 portable launcher (glibc >= 2.28). The `.exe` name is deliberate: vfat mounts with `showexec` only mark `*.exe` files executable. |
+| `vibe-cli-linux-amd64` | Linux x86-64 portable launcher (glibc >= 2.28). No `.exe` suffix — note: on vfat sticks mounted with `showexec`, extension-less files are not executable, so `chmod +x` after copying to a Linux disk (the update script skips its stick run-test on vfat for this reason). |
 | `cleanup-credentials.exe` / `cleanup-credentials.sh` | Remove vibe credentials (OS keyring services `ai.mistral.vibe`, `ai.mistral.vibe.oidc`, legacy `vibe`; `~/.vibe` credential files; extraction cache) from a host after using the stick. |
 | `.env` | Stick credentials file, loaded automatically by both launchers at startup. Uncomment `MISTRAL_API_KEY=...` and paste a token to log in without typing. Ships with commented examples only (inert). Explicit shell exports always win over the file. |
 | `portable-vibe-cli-X.Y.Z.zip` | All of the above, zipped. |
