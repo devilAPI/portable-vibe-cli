@@ -111,6 +111,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VER: ${{ steps.version.outputs.version }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/stick"
@@ -127,9 +128,9 @@ jobs:
           Built by \`vibe-stick-update.sh\` in this repo; every download is SHA-256-verified against the official release digests and the result is smoke-tested before packaging."
 
           assets=(vibe-cli.exe vibe-cli-linux-amd64.exe cleanup-credentials.exe cleanup-credentials.sh .env "$RUNNER_TEMP/portable-vibe-cli-$VER.zip")
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${assets[@]}" --clobber
+          if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber --repo "$REPO"
           else
-            gh release create "$tag" "${assets[@]}" --title "Portable vibe-cli $VER" --notes "$notes"
+            gh release create "$tag" "${assets[@]}" --title "Portable vibe-cli $VER" --notes "$notes" --repo "$REPO"
           fi
           echo "Released $tag"
