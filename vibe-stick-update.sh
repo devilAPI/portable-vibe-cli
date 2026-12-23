@@ -211,12 +211,12 @@ cat > "$SRC/launcher/main.go" <<'__VIBE_EMBED_01__'
 //	  vibe-app-server(.exe)
 //	  _internal/...
 //
-// On first run the launcher extracts the payload into a per-version cache
-// directory on the host disk (the USB stick is usually vfat, where extracted
-// files would lose their executable bit), then execs the TUI with
-// VIBE_APP_SERVER_BIN pointing at the extracted app-server, exactly like the
-// stock Python launcher does for wheel installs. Later runs skip extraction
-// via a marker file and start instantly.
+// By default the launcher extracts the payload into a per-run cache directory
+// on the host disk (the USB stick is usually vfat, where extracted files would
+// lose their executable bit), then runs the TUI with VIBE_APP_SERVER_BIN
+// pointing at the extracted app-server. The directory is removed when the app
+// exits. Set VIBE_CLI_PORTABLE_CLEANUP=0 to keep a per-version cache instead;
+// later runs with cleanup disabled skip extraction via a marker file.
 //
 // Build: see build.sh (go build + pack.py append step).
 package main
@@ -288,12 +288,19 @@ func run() error {
 	tuiRel := "vibe-rs" + suffix
 	appServerRel := filepath.Join("app-server", "vibe-app-server"+suffix)
 
+	cleanup := cleanupOnExit()
 	// Preferred extraction roots, most persistent first. The last one is
 	// always the temp dir, covering hosts whose home/cache is mounted noexec.
 	roots := cacheRoots()
 	var startErr error
 	for _, root := range roots {
-		dir := filepath.Join(root, "vibe-cli", cacheDirName())
+		dirName := cacheDirName()
+		if cleanup {
+			// A per-run directory prevents one exiting launcher from deleting
+			// files still in use by another concurrent launcher.
+			dirName = fmt.Sprintf("%s-run-%d", dirName, os.Getpid())
+		}
+		dir := filepath.Join(root, "vibe-cli", dirName)
 		if err := ensureExtracted(zr, dir); err != nil {
 			startErr = err
 			debugf("extract to %s failed: %v", dir, err)
@@ -304,7 +311,10 @@ func run() error {
 		chmodExec(tui)
 		chmodExec(appServer)
 		debugf("starting %s (app-server: %s)", tui, appServer)
-		code, err := execTUI(tui, appServer)
+		code, err := execTUI(tui, appServer, cleanup)
+		if cleanup {
+			cleanupExtraction(dir)
+		}
 		if err != nil {
 			// The TUI could not be started from this root (e.g. noexec
 			// mount); try the next one.
@@ -331,6 +341,29 @@ func cacheDirName() string {
 		h = h[:16]
 	}
 	return "vibe-cli-" + version + "-" + h
+}
+
+// cleanupOnExit removes the per-run extraction directory after the TUI exits.
+// Set VIBE_CLI_PORTABLE_CLEANUP=0 (or false/no/off) to retain the stable
+// per-version cache and its faster subsequent starts.
+func cleanupOnExit() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("VIBE_CLI_PORTABLE_CLEANUP"))) {
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return true
+	}
+}
+
+// cleanupExtraction removes only this run's extracted files. The parent
+// directory is removed only when empty, so other versions remain untouched.
+func cleanupExtraction(dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		debugf("could not remove extraction cache %s: %v", dir, err)
+		return
+	}
+	debugf("removed extraction cache %s", dir)
+	_ = os.Remove(filepath.Dir(dir))
 }
 
 func cacheRoots() []string {
@@ -419,7 +452,7 @@ func ensureExtracted(zr *zip.Reader, dir string) error {
 	if err := os.RemoveAll(tmp); err != nil {
 		return err
 	}
-	debugf("first run: extracting vibe-cli %s to %s (one-time)", version, dir)
+	debugf("extracting vibe-cli %s to %s", version, dir)
 	if err := extractZip(zr, tmp); err != nil {
 		os.RemoveAll(tmp)
 		return fmt.Errorf("extract payload: %w", err)
@@ -516,34 +549,35 @@ func buildEnv(appServer string) []string {
 	return env
 }
 
-// execTUI runs the Rust TUI. On unix it replaces the current process and only
-// returns on failure. On Windows it runs the child to completion and returns
-// its exit code; a non-nil error means the child could not be started at all.
-func execTUI(tui, appServer string) (int, error) {
+// execTUI runs the Rust TUI. With cleanup enabled (and on Windows), it waits
+// for the child so the caller can remove the extraction directory afterward.
+// With cleanup disabled on Unix it replaces the current process, preserving
+// the original instant-start behavior. A non-nil error means the child could
+// not be started at all.
+func execTUI(tui, appServer string, cleanup bool) (int, error) {
 	env := buildEnv(appServer)
-	if runtime.GOOS == "windows" {
-		cmd := exec.Command(tui, os.Args[1:]...)
-		cmd.Env = env
-		cmd.Stdin = os.Stdin
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		// Let the child handle Ctrl+C; the parent stays alive to report the
-		// exit code instead of dying first and orphaning the TUI.
-		signalIgnoreInterrupt()
-		err := cmd.Run()
-		if err == nil {
-			return 0, nil
-		}
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return exitErr.ExitCode(), nil
-		}
-		return -1, err
+	if runtime.GOOS != "windows" && !cleanup {
+		argv := make([]string, 0, len(os.Args))
+		argv = append(argv, os.Args[0])
+		argv = append(argv, os.Args[1:]...)
+		return -1, syscall.Exec(tui, argv, env)
 	}
-	argv := make([]string, 0, len(os.Args))
-	argv = append(argv, os.Args[0])
-	argv = append(argv, os.Args[1:]...)
-	return -1, syscall.Exec(tui, argv, env)
+	cmd := exec.Command(tui, os.Args[1:]...)
+	cmd.Env = env
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	// Let the child handle Ctrl+C; the parent stays alive to report the exit
+	// code and remove the extraction cache instead of dying first.
+	err := runTUI(cmd)
+	if err == nil {
+		return 0, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode(), nil
+	}
+	return -1, err
 }
 __VIBE_EMBED_01__
 cat > "$SRC/launcher/envfile.go" <<'__VIBE_EMBED_02__'
@@ -687,14 +721,16 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"os/signal"
 )
 
-// signalIgnoreInterrupt keeps the launcher alive on Ctrl+C so the child TUI
-// (which shares the console and receives the event itself) can shut down
-// cleanly and the launcher can report its exit code.
-func signalIgnoreInterrupt() {
+// runTUI keeps the launcher alive on Ctrl+C so the child TUI (which shares the
+// console and receives the event itself) can shut down cleanly. The parent can
+// then report its exit code and clean up its cache.
+func runTUI(cmd *exec.Cmd) error {
 	signal.Ignore(os.Interrupt)
+	return cmd.Run()
 }
 __VIBE_EMBED_04__
 cat > "$SRC/launcher/signal_other.go" <<'__VIBE_EMBED_05__'
@@ -702,9 +738,37 @@ cat > "$SRC/launcher/signal_other.go" <<'__VIBE_EMBED_05__'
 
 package main
 
-// signalIgnoreInterrupt is a no-op on unix: the launcher execs the TUI, so
-// there is no parent process left to protect.
-func signalIgnoreInterrupt() {}
+import (
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+)
+
+// runTUI waits for the child while forwarding termination signals to it. The
+// parent stays alive to report the exit code and clean up its extraction cache.
+// The cleanup-disabled Unix path execs the TUI directly and does not call this
+// function.
+func runTUI(cmd *exec.Cmd) error {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(signals)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+	}()
+	for {
+		select {
+		case sig := <-signals:
+			_ = cmd.Process.Signal(sig)
+		case err := <-done:
+			return err
+		}
+	}
+}
 __VIBE_EMBED_05__
 cat > "$SRC/cleanup/main.go" <<'__VIBE_EMBED_06__'
 // Command cleanup-credentials removes Mistral Vibe credentials from the host
@@ -1583,6 +1647,10 @@ cat > "$WORK/.env" <<'__VIBE_EMBED_13__'
 # Optional: disable OIDC browser sign-in (already the automatic default on
 # Windows; uncomment to also disable it on Linux):
 # VIBE_CLI_OIDC_ENABLED=0
+#
+# Optional: keep the extracted app cache after closing Vibe. By default the
+# per-run cache is removed on exit; uncomment to retain it for faster repeats:
+# VIBE_CLI_PORTABLE_CLEANUP=0
 #
 # Optional: keep vibe's config/sessions in a custom folder on the host
 # instead of the default ~/.vibe (Windows example shown, Linux: /tmp/vibe):

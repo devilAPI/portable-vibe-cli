@@ -17,7 +17,7 @@ Run Vibe from a USB stick without a traditional installation. This repository au
    - **Linux:** run `./vibe-cli-linux-amd64`. If necessary, run `chmod +x vibe-cli-linux-amd64` first.
 4. Sign in with your Mistral API key. To skip the interactive prompt, uncomment `MISTRAL_API_KEY=...` in `.env` and add your key.
 
-> **First run:** the launcher extracts about 400 MB to the host cache (`~/.cache/vibe-cli` on Linux or `%LOCALAPPDATA%\vibe-cli` on Windows). Later runs are much faster. The cleanup scripts can remove this cache too.
+> **Cache cleanup:** by default, each launch extracts about 400 MB to a per-run host cache (`~/.cache/vibe-cli` on Linux or `%LOCALAPPDATA%\vibe-cli` on Windows) and removes that directory when the app closes. Set `VIBE_CLI_PORTABLE_CLEANUP=0` to keep the per-version cache for faster subsequent runs. The cleanup scripts can remove retained caches too.
 
 ## Features
 
@@ -25,6 +25,7 @@ Run Vibe from a USB stick without a traditional installation. This repository au
 - Windows and Linux launchers plus credential cleanup utilities.
 - SHA-256 verification for every upstream download.
 - Smoke tests and checksum-verified installs with rollback on failure.
+- Automatic removal of the extracted app cache when the app closes.
 - Optional `.env` credentials file loaded automatically by both launchers.
 
 ## Release files
