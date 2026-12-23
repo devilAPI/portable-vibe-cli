@@ -40,6 +40,12 @@ Run Vibe from a USB stick without a traditional installation. This repository au
 
 > GitHub may rename the `.env` release asset to `default.env` when downloading it individually. Rename it back to `.env`; the ZIP already contains the correct filename.
 
+## Credential cleanup
+
+Run `cleanup-credentials.exe` on Windows or `bash cleanup-credentials.sh` on Linux/macOS **after using the stick on a shared, public, or borrowed computer**. It removes Vibe's host keyring entries, login credential files, and extracted app cache from that machine.
+
+It does **not** unset `MISTRAL_API_KEY` exported in your current shell, remove a key saved in the stick's own `.env`, or delete Vibe sessions, logs, and `config.toml`. Delete the stick's `.env` key separately before lending it, unset shell exports manually, and remove `~/.vibe` manually for a full wipe.
+
 ## How releases work
 
 A GitHub Action watches upstream `mistralai/mistral-vibe` releases every six hours. It can also be triggered manually or by pushes to the build inputs. When a new version is detected, the workflow:
