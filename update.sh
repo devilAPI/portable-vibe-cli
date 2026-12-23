@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Update portable-vibe-cli files from the latest GitHub release.
+# Update portable-vibe-cli files from the version in the repository VERSION file.
 set -euo pipefail
 
 REPO="devilAPI/portable-vibe-cli"
-BASE="${VIBE_PORTABLE_UPDATE_BASE:-https://github.com/$REPO/releases/latest/download}"
+BASE="${VIBE_PORTABLE_UPDATE_BASE:-https://github.com/$REPO/releases/download}"
 BASE="${BASE%/}"
+VERSION_URL="${VIBE_PORTABLE_VERSION_URL:-https://raw.githubusercontent.com/$REPO/main/VERSION}"
 STICK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/portable-vibe-update.XXXXXX")"
 
@@ -29,10 +30,22 @@ else
   exit 1
 fi
 
-download "$BASE/portable-vibe-cli-latest.zip" "$WORK/latest.zip"
-download "$BASE/portable-vibe-cli-latest.zip.sha256" "$WORK/latest.sha256"
-expected="$(awk '{print tolower($1); exit}' "$WORK/latest.sha256")"
-actual="$(file_sha256 "$WORK/latest.zip")"
+download "$VERSION_URL" "$WORK/version"
+version="$(awk 'NR == 1 { gsub(/[[:space:]]/, ""); print; exit }' "$WORK/version")"
+version="${version#v}"
+case "$version" in
+  ''|*[!0-9.]*)
+    echo "error: invalid version in $VERSION_URL" >&2
+    exit 1
+    ;;
+esac
+
+zip_name="portable-vibe-cli-$version.zip"
+release_base="$BASE/v$version"
+download "$release_base/$zip_name" "$WORK/release.zip"
+download "$release_base/$zip_name.sha256" "$WORK/release.sha256"
+expected="$(awk '{print tolower($1); exit}' "$WORK/release.sha256")"
+actual="$(file_sha256 "$WORK/release.zip")"
 if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
   echo "error: release ZIP checksum mismatch" >&2
   exit 1
@@ -40,9 +53,9 @@ fi
 
 mkdir -p "$WORK/extract"
 if command -v unzip >/dev/null 2>&1; then
-  unzip -q "$WORK/latest.zip" -d "$WORK/extract"
+  unzip -q "$WORK/release.zip" -d "$WORK/extract"
 elif command -v python3 >/dev/null 2>&1; then
-  python3 - "$WORK/latest.zip" "$WORK/extract" <<'PY'
+  python3 - "$WORK/release.zip" "$WORK/extract" <<'PY'
 import sys
 import zipfile
 
@@ -100,5 +113,5 @@ for f in "${files[@]}"; do
   mv -f "$STICK/.$f.new" "$STICK/$f"
 done
 
-printf 'Updated %s from the latest GitHub release.\n' "$STICK"
+printf 'Updated %s from portable-vibe-cli %s.\n' "$STICK" "$version"
 printf 'Existing .env and .vibe files were preserved.\n'

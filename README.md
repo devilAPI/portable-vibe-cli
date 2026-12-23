@@ -40,6 +40,7 @@ Run Vibe from a USB stick without a traditional installation. This repository au
 | `update.cmd` | Windows CMD script (Windows 7 and later) that updates the stick to the latest GitHub release. |
 | `.env` | Credentials file loaded automatically by both launchers. It ships with commented examples only; explicit shell exports take precedence. |
 | `portable-vibe-cli-X.Y.Z.zip` | All of the above plus `README.md` and `GITHUB.url`, with both updaters included, zipped. Recommended download. |
+| `portable-vibe-cli-X.Y.Z.zip.sha256` | SHA-256 checksum for the versioned ZIP, used by both updaters. |
 
 > GitHub may rename the `.env` release asset to `default.env` when downloading it individually. Rename it back to `.env`; the ZIP already contains the correct filename.
 
@@ -62,7 +63,7 @@ Run `vibe --setup` or `/login` once to authenticate. By default, tokens and auth
 
 ## Updating from GitHub
 
-The ZIP includes `update.sh` for Linux and `update.cmd` for Windows. They download the fixed latest-release archive and its SHA-256 file from GitHub, verify the checksum, and replace the portable files. Existing `.env` and `.vibe` data is preserved.
+The ZIP includes `update.sh` for Linux and `update.cmd` for Windows. They read `VERSION` from the repository's raw `main` branch, then download `portable-vibe-cli-X.Y.Z.zip` and its matching `.sha256` file from the corresponding `vX.Y.Z` release. They verify the checksum and replace the portable files. Existing `.env` and `.vibe` data is preserved.
 
 **Linux:**
 
@@ -80,7 +81,7 @@ cmd /c update.cmd
 
 Uses the PowerShell and Windows Shell components included with Windows; PowerShell 5 or later is not required. On Windows 7, install current Windows/.NET security updates so GitHub's TLS 1.2 requirement is supported.
 
-The release also publishes `portable-vibe-cli-latest.zip` and `portable-vibe-cli-latest.zip.sha256` as fixed-name assets for the updaters.
+Each release publishes `portable-vibe-cli-X.Y.Z.zip` and `portable-vibe-cli-X.Y.Z.zip.sha256`; the updaters do not use a fixed `latest` archive.
 
 ## Credential cleanup
 
@@ -92,9 +93,9 @@ It does **not** unset `MISTRAL_API_KEY` exported in your current shell, remove a
 
 A GitHub Action watches upstream `mistralai/mistral-vibe` releases every six hours. It can also be triggered manually or by pushes to the build inputs. When a new version is detected, the workflow:
 
-1. **Syncs this repo** by committing the new version to `VERSION`.
-2. **Rebuilds the portable stick files** with `vibe-stick-update.sh`, verifying every download against the official release digests and smoke-testing before packaging.
-3. **Publishes a GitHub release** (`vX.Y.Z`) with the binaries and ZIP.
+1. **Rebuilds the portable stick files** with `vibe-stick-update.sh`, verifying every download against the official release digests and smoke-testing before packaging.
+2. **Publishes a GitHub release** (`vX.Y.Z`) with the binaries, versioned ZIP, and versioned checksum.
+3. **Syncs this repo** by committing the new version to `VERSION` only after the release assets are available.
 
 To build a specific version manually, open **Actions → Build portable vibe-cli release → Run workflow** and enter the version.
 
@@ -115,7 +116,7 @@ The build script fails safely: it uses verified downloads, temporary build direc
 ## Security and privacy
 
 - Upstream artifacts are SHA-256-verified against official release digests before packaging.
-- Updaters verify the latest release ZIP against a published SHA-256 checksum before installing it.
+- Updaters verify the versioned release ZIP against its published SHA-256 checksum before installing it.
 - Release archives are smoke-tested before publication.
 - The distributed `.env` contains no credentials; only commented examples are included.
 - Cleanup utilities remove Vibe credentials and the local extraction cache from the host.

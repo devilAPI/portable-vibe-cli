@@ -12,8 +12,10 @@ $ProgressPreference = 'SilentlyContinue'
 $Stick = $env:VIBE_PORTABLE_STICK
 if ([string]::IsNullOrEmpty($Stick) -or $Stick.Trim().Length -eq 0) { throw 'Stick path is missing.' }
 $Base = $env:VIBE_PORTABLE_UPDATE_BASE
-if ([string]::IsNullOrEmpty($Base)) { $Base = 'https://github.com/devilAPI/portable-vibe-cli/releases/latest/download' }
+if ([string]::IsNullOrEmpty($Base)) { $Base = 'https://github.com/devilAPI/portable-vibe-cli/releases/download' }
 while ($Base.EndsWith('/')) { $Base = $Base.Substring(0, $Base.Length - 1) }
+$VersionUrl = $env:VIBE_PORTABLE_VERSION_URL
+if ([string]::IsNullOrEmpty($VersionUrl)) { $VersionUrl = 'https://raw.githubusercontent.com/devilAPI/portable-vibe-cli/main/VERSION' }
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('portable-vibe-update-' + [guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $Work -Force | Out-Null
 
@@ -76,13 +78,20 @@ try {
     # Keep the system default on installations without TLS 1.2 support.
   }
 
-  $zip = Join-Path $Work 'portable-vibe-cli-latest.zip'
-  $shaFile = Join-Path $Work 'portable-vibe-cli-latest.zip.sha256'
+  $versionFile = Join-Path $Work 'VERSION'
   $client = New-Object System.Net.WebClient
   $client.Headers.Add('User-Agent', 'portable-vibe-cli-update')
   try {
-    $client.DownloadFile("$Base/portable-vibe-cli-latest.zip", $zip)
-    $client.DownloadFile("$Base/portable-vibe-cli-latest.zip.sha256", $shaFile)
+    $client.DownloadFile($VersionUrl, $versionFile)
+    $version = ([IO.File]::ReadAllText($versionFile)).Trim()
+    if ($version.StartsWith('v')) { $version = $version.Substring(1) }
+    if ($version -notmatch '^[0-9]+(\.[0-9]+)+$') { throw "Invalid version in $VersionUrl." }
+    $zipName = "portable-vibe-cli-$version.zip"
+    $releaseBase = "$Base/v$version"
+    $zip = Join-Path $Work 'release.zip'
+    $shaFile = Join-Path $Work 'release.sha256'
+    $client.DownloadFile("$releaseBase/$zipName", $zip)
+    $client.DownloadFile("$releaseBase/$zipName.sha256", $shaFile)
   } finally {
     $client.Dispose()
   }
@@ -160,7 +169,7 @@ try {
     throw
   }
 
-  Write-Host "Updated $Stick from the latest GitHub release."
+  Write-Host "Updated $Stick from portable-vibe-cli $version."
   Write-Host 'Existing .env and .vibe files were preserved.'
 } finally {
   Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
