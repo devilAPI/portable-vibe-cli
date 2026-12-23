@@ -30,9 +30,20 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate scripts
+        run: |
+          set -euo pipefail
+          bash -n vibe-stick-update.sh update.sh
+          for f in vibe-stick-update.sh update.sh update.cmd README.md VERSION; do
+            test -s "$f"
+          done
 
       - name: Resolve target vibe version
         id: version
@@ -41,21 +52,48 @@ jobs:
           REQUESTED: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if [ -n "$REQUESTED" ]; then
-            ver="$REQUESTED"
+          requested="${REQUESTED//[[:space:]]/}"
+          if [ -n "$requested" ]; then
+            ver="$requested"
+            track_latest=false
           else
-            ver=$(gh api repos/mistralai/mistral-vibe/releases/latest --jq '.tag_name')
+            ver=""
+            for attempt in 1 2 3; do
+              if ver=$(gh api repos/mistralai/mistral-vibe/releases/latest --jq '.tag_name'); then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "error: failed to resolve latest upstream release" >&2
+                exit 1
+              fi
+              sleep 5
+            done
+            track_latest=true
           fi
           ver="${ver#v}"
-          current=$(cat VERSION 2>/dev/null || true)
-          echo "version=$ver" >> "$GITHUB_OUTPUT"
-          echo "current=$current" >> "$GITHUB_OUTPUT"
-          if [ "$ver" = "$current" ]; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          if [[ ! "$ver" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "error: invalid vibe version: $ver" >&2
+            exit 1
           fi
-          echo "Target vibe version: $ver (repo pin: ${current:-none})"
+          current=$(tr -d '[:space:]' < VERSION 2>/dev/null || true)
+          if [ "$ver" = "$current" ]; then
+            changed=false
+          else
+            changed=true
+          fi
+          # Manual builds of an older version must not move the repo VERSION pin.
+          if [ "$track_latest" = true ] && [ "$changed" = true ]; then
+            sync=true
+          else
+            sync=false
+          fi
+          {
+            echo "version=$ver"
+            echo "current=$current"
+            echo "changed=$changed"
+            echo "sync=$sync"
+          } >> "$GITHUB_OUTPUT"
+          echo "Target vibe version: $ver (repo pin: ${current:-none}, track_latest=$track_latest, sync=$sync)"
 
       - name: Decide whether to build
         id: decide
@@ -80,8 +118,19 @@ jobs:
           set -euo pipefail
           chmod +x vibe-stick-update.sh
           out="$RUNNER_TEMP/stick"
-          mkdir -p "$out"
-          ./vibe-stick-update.sh "$out" --allow-dir --version "$BUILD_VERSION"
+          for attempt in 1 2 3; do
+            rm -rf "$out"
+            mkdir -p "$out"
+            if ./vibe-stick-update.sh "$out" --allow-dir --version "$BUILD_VERSION"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "error: build failed after 3 attempts" >&2
+              exit 1
+            fi
+            echo "warning: build attempt $attempt failed; retrying in 15s..." >&2
+            sleep 15
+          done
           echo "--- built files ---"
           ls -la "$out"
 
@@ -95,10 +144,12 @@ jobs:
           cd "$RUNNER_TEMP/stick"
           cp "$GITHUB_WORKSPACE/README.md" README.md
           printf '[InternetShortcut]\nURL=https://github.com/%s\n' "$REPO" > GITHUB.url
-          zip -q -r "$RUNNER_TEMP/portable-vibe-cli-$VER.zip" \
+          archive="$RUNNER_TEMP/portable-vibe-cli-$VER.zip"
+          zip -q -r "$archive" \
             vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh .env \
             README.md GITHUB.url update.sh update.cmd
-          sha256sum "$RUNNER_TEMP/portable-vibe-cli-$VER.zip" | awk '{print $1}' > "$RUNNER_TEMP/portable-vibe-cli-$VER.zip.sha256"
+          zip -T "$archive" >/dev/null
+          (cd "$RUNNER_TEMP" && sha256sum "portable-vibe-cli-$VER.zip" | awk '{print $1}' > "portable-vibe-cli-$VER.zip.sha256")
           ls -la "$RUNNER_TEMP"/*.zip "$RUNNER_TEMP"/*.sha256
 
       - name: Publish GitHub release
@@ -114,7 +165,7 @@ jobs:
           notes="Automatic portable build of [mistral-vibe](https://github.com/mistralai/mistral-vibe) $VER.
 
           Files:
-          - \`vibe-cli.exe\` — Windows x86-64 (double-click; legacy API-key default for older payloads; Mistral Vibe 3.2.8 uses OIDC)
+          - \`vibe-cli.exe\` — Windows x86-64 (double-click; legacy API-key default for older payloads; recent Mistral Vibe releases use OIDC)
           - \`vibe-cli-linux-amd64\` — Linux x86-64 (glibc >= 2.28; on vfat sticks, chmod +x after copying to a Linux disk)
           - \`cleanup-credentials.exe\` / \`cleanup-credentials.sh\` — remove vibe credentials from the host keyring
           - \`.env\` — stick credentials file; save \`MISTRAL_API_KEY=...\` for legacy API-key auth (ignored by stick OIDC mode)
@@ -145,14 +196,31 @@ jobs:
 
       # Only advance the raw VERSION after the matching release assets exist.
       - name: Sync repo version pin
-        if: steps.version.outputs.changed == 'true'
+        if: steps.version.outputs.sync == 'true'
         env:
           NEW_VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          echo "$NEW_VERSION" > VERSION
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add VERSION
-          git commit -m "Sync vibe version pin to $NEW_VERSION"
-          git push
+          for attempt in 1 2 3; do
+            git fetch origin main
+            if [ "$(git show origin/main:VERSION 2>/dev/null | tr -d '[:space:]' || true)" = "$NEW_VERSION" ]; then
+              echo "VERSION already at $NEW_VERSION"
+              exit 0
+            fi
+            git checkout -B main origin/main
+            echo "$NEW_VERSION" > VERSION
+            git add VERSION
+            git commit -m "Sync vibe version pin to $NEW_VERSION"
+            if git push origin main; then
+              echo "Synced VERSION to $NEW_VERSION"
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "error: failed to push VERSION update after 3 attempts" >&2
+              exit 1
+            fi
+            echo "warning: push attempt $attempt failed; retrying in 10s..." >&2
+            sleep 10
+          done
