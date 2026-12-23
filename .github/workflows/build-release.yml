@@ -139,7 +139,7 @@ jobs:
           # Remove fixed-name assets created by older workflows.
           legacy_ids=$(gh api "repos/$REPO/releases/tags/$tag" --jq '.assets[] | select(.name == "portable-vibe-cli-latest.zip" or .name == "portable-vibe-cli-latest.zip.sha256") | .id')
           for id in $legacy_ids; do
-            gh api --method DELETE "repos/$REPO/releases/assets/$id" --repo "$REPO" >/dev/null
+            gh api --method DELETE "repos/$REPO/releases/assets/$id" >/dev/null
           done
           echo "Released $tag"
 

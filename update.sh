@@ -5,7 +5,7 @@ set -euo pipefail
 REPO="devilAPI/portable-vibe-cli"
 BASE="${VIBE_PORTABLE_UPDATE_BASE:-https://github.com/$REPO/releases/download}"
 BASE="${BASE%/}"
-VERSION_URL="${VIBE_PORTABLE_VERSION_URL:-https://raw.githubusercontent.com/$REPO/main/VERSION}"
+VERSION_URL="${VIBE_PORTABLE_VERSION_URL:-https://raw.githubusercontent.com/$REPO/refs/heads/main/VERSION}"
 STICK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/portable-vibe-update.XXXXXX")"
 

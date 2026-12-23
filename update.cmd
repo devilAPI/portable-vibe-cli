@@ -15,7 +15,7 @@ $Base = $env:VIBE_PORTABLE_UPDATE_BASE
 if ([string]::IsNullOrEmpty($Base)) { $Base = 'https://github.com/devilAPI/portable-vibe-cli/releases/download' }
 while ($Base.EndsWith('/')) { $Base = $Base.Substring(0, $Base.Length - 1) }
 $VersionUrl = $env:VIBE_PORTABLE_VERSION_URL
-if ([string]::IsNullOrEmpty($VersionUrl)) { $VersionUrl = 'https://raw.githubusercontent.com/devilAPI/portable-vibe-cli/main/VERSION' }
+if ([string]::IsNullOrEmpty($VersionUrl)) { $VersionUrl = 'https://raw.githubusercontent.com/devilAPI/portable-vibe-cli/refs/heads/main/VERSION' }
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('portable-vibe-update-' + [guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $Work -Force | Out-Null
 
