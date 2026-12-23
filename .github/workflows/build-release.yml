@@ -99,11 +99,15 @@ jobs:
         if: steps.decide.outputs.build == 'true'
         env:
           VER: ${{ steps.version.outputs.version }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/stick"
+          cp "$GITHUB_WORKSPACE/README.md" README.md
+          printf '[InternetShortcut]\nURL=https://github.com/%s\n' "$REPO" > GITHUB.url
           zip -q -r "$RUNNER_TEMP/portable-vibe-cli-$VER.zip" \
-            vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh .env
+            vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh .env \
+            README.md GITHUB.url
           ls -la "$RUNNER_TEMP"/*.zip
 
       - name: Publish GitHub release
@@ -125,7 +129,7 @@ jobs:
           - \`.env\` — stick credentials file; save \`MISTRAL_API_KEY=...\` to log in automatically
             (GitHub renames this asset to \`default.env\` on download — rename it back to \`.env\`;
             the zip contains it with the correct name)
-          - \`portable-vibe-cli-$VER.zip\` — all of the above zipped (recommended download)
+          - \`portable-vibe-cli-$VER.zip\` — all of the above plus \`README.md\` and \`GITHUB.url\` (a Windows shortcut to this repository), zipped (recommended download)
 
           Built by \`vibe-stick-update.sh\` in this repo; every download is SHA-256-verified against the official release digests and the result is smoke-tested before packaging."
 

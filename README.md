@@ -36,7 +36,7 @@ Run Vibe from a USB stick without a traditional installation. This repository au
 | `vibe-cli-linux-amd64` | Linux x86-64 portable launcher (glibc >= 2.28). On vfat sticks mounted with `showexec`, extension-less files are not executable, so run `chmod +x` after copying to a Linux disk. |
 | `cleanup-credentials.exe` / `cleanup-credentials.sh` | Remove Vibe credentials from the host, including OS keyring services `ai.mistral.vibe`, `ai.mistral.vibe.oidc`, and legacy `vibe`, plus `~/.vibe` credential files and the extraction cache. |
 | `.env` | Credentials file loaded automatically by both launchers. It ships with commented examples only; explicit shell exports take precedence. |
-| `portable-vibe-cli-X.Y.Z.zip` | All of the above, zipped. Recommended download. |
+| `portable-vibe-cli-X.Y.Z.zip` | All of the above plus `README.md` and `GITHUB.url` (a Windows shortcut to this repository), zipped. Recommended download. |
 
 > GitHub may rename the `.env` release asset to `default.env` when downloading it individually. Rename it back to `.env`; the ZIP already contains the correct filename.
 
