@@ -1,50 +1,78 @@
 # portable-vibe-cli
 
-Automatic portable builds of [Mistral Vibe](https://github.com/mistralai/mistral-vibe) for USB sticks.
+**Portable [Mistral Vibe](https://github.com/mistralai/mistral-vibe) builds for USB sticks — Windows and Linux.**
 
-## What this repo does
+[![Latest release](https://img.shields.io/github/v/release/devilAPI/portable-vibe-cli?label=latest%20release&color=blue)](https://github.com/devilAPI/portable-vibe-cli/releases/latest)
+[![Build status](https://img.shields.io/github/actions/workflow/status/devilAPI/portable-vibe-cli/build-release.yml?label=build)](https://github.com/devilAPI/portable-vibe-cli/actions/workflows/build-release.yml)
+[![License](https://img.shields.io/github/license/devilAPI/portable-vibe-cli)](./LICENSE)
 
-A GitHub Action watches the upstream `mistralai/mistral-vibe` releases (scheduled
-every 6 hours, plus manual dispatch and pushes to the build inputs). When Mistral
-publishes a new version, the workflow:
+Run Vibe from a USB stick without a traditional installation. This repository automatically builds and publishes portable launchers, credential cleanup tools, and a ready-to-use ZIP whenever upstream Mistral Vibe releases a new version.
 
-1. **syncs this repo** — commits the new version to the `VERSION` pin file,
-2. **rebuilds** the portable stick files with `vibe-stick-update.sh`
-   (every download SHA-256-verified against the official release digests,
-   smoke-tested before packaging),
-3. **publishes a GitHub release** `vX.Y.Z` with the binaries.
+## Quick start
 
-Manual trigger: **Actions → Build portable vibe-cli release → Run workflow**
-(optionally with a specific version).
+1. Download `portable-vibe-cli-X.Y.Z.zip` from the [latest release](https://github.com/devilAPI/portable-vibe-cli/releases/latest).
+2. Extract the ZIP to your USB stick.
+3. Start the launcher for your platform:
+   - **Windows:** run `vibe-cli.exe`.
+   - **Linux:** run `./vibe-cli-linux-amd64`. If necessary, run `chmod +x vibe-cli-linux-amd64` first.
+4. Sign in with your Mistral API key. To skip the interactive prompt, uncomment `MISTRAL_API_KEY=...` in `.env` and add your key.
+
+> **First run:** the launcher extracts about 400 MB to the host cache (`~/.cache/vibe-cli` on Linux or `%LOCALAPPDATA%\vibe-cli` on Windows). Later runs are much faster. The cleanup scripts can remove this cache too.
+
+## Features
+
+- Automatic portable builds tracked to upstream Mistral Vibe releases.
+- Windows and Linux launchers plus credential cleanup utilities.
+- SHA-256 verification for every upstream download.
+- Smoke tests and checksum-verified installs with rollback on failure.
+- Optional `.env` credentials file loaded automatically by both launchers.
 
 ## Release files
 
 | File | Purpose |
 |---|---|
-| `vibe-cli.exe` | Windows x86-64 portable launcher (double-click). OIDC sign-in is disabled by default (`VIBE_CLI_OIDC_ENABLED=0`) because the OIDC flow is broken on Windows; vibe uses API-key auth. Set `VIBE_CLI_OIDC_ENABLED=1` to re-enable. |
-| `vibe-cli-linux-amd64` | Linux x86-64 portable launcher (glibc >= 2.28). No `.exe` suffix — note: on vfat sticks mounted with `showexec`, extension-less files are not executable, so `chmod +x` after copying to a Linux disk (the update script skips its stick run-test on vfat for this reason). |
-| `cleanup-credentials.exe` / `cleanup-credentials.sh` | Remove vibe credentials (OS keyring services `ai.mistral.vibe`, `ai.mistral.vibe.oidc`, legacy `vibe`; `~/.vibe` credential files; extraction cache) from a host after using the stick. |
-| `.env` | Stick credentials file, loaded automatically by both launchers at startup. Uncomment `MISTRAL_API_KEY=...` and paste a token to log in without typing. Ships with commented examples only (inert). Explicit shell exports always win over the file. |
-| `portable-vibe-cli-X.Y.Z.zip` | All of the above, zipped. |
+| `vibe-cli.exe` | Windows x86-64 portable launcher. OIDC sign-in is disabled by default (`VIBE_CLI_OIDC_ENABLED=0`) because the OIDC flow is broken on Windows; Vibe uses API-key auth. Set `VIBE_CLI_OIDC_ENABLED=1` to re-enable it. |
+| `vibe-cli-linux-amd64` | Linux x86-64 portable launcher (glibc >= 2.28). On vfat sticks mounted with `showexec`, extension-less files are not executable, so run `chmod +x` after copying to a Linux disk. |
+| `cleanup-credentials.exe` / `cleanup-credentials.sh` | Remove Vibe credentials from the host, including OS keyring services `ai.mistral.vibe`, `ai.mistral.vibe.oidc`, and legacy `vibe`, plus `~/.vibe` credential files and the extraction cache. |
+| `.env` | Credentials file loaded automatically by both launchers. It ships with commented examples only; explicit shell exports take precedence. |
+| `portable-vibe-cli-X.Y.Z.zip` | All of the above, zipped. Recommended download. |
 
-First run on a machine extracts ~400 MB to the host cache
-(`~/.cache/vibe-cli` / `%LOCALAPPDATA%\vibe-cli`); later runs are instant.
-The cleanup scripts remove that cache too.
+> GitHub may rename the `.env` release asset to `default.env` when downloading it individually. Rename it back to `.env`; the ZIP already contains the correct filename.
 
-## Local use
+## How releases work
+
+A GitHub Action watches upstream `mistralai/mistral-vibe` releases every six hours. It can also be triggered manually or by pushes to the build inputs. When a new version is detected, the workflow:
+
+1. **Syncs this repo** by committing the new version to `VERSION`.
+2. **Rebuilds the portable stick files** with `vibe-stick-update.sh`, verifying every download against the official release digests and smoke-testing before packaging.
+3. **Publishes a GitHub release** (`vX.Y.Z`) with the binaries and ZIP.
+
+To build a specific version manually, open **Actions → Build portable vibe-cli release → Run workflow** and enter the version.
+
+## Build or update a stick locally
 
 ```bash
-./vibe-stick-update.sh /path/to/mounted/stick   # rebuild + atomically update the stick
-./vibe-stick-update.sh --help                   # all options (--version, --force, --dry-run, ...)
+git clone https://github.com/devilAPI/portable-vibe-cli.git
+cd portable-vibe-cli
+
+./vibe-stick-update.sh /path/to/mounted/stick   # rebuild and atomically update the stick
+./vibe-stick-update.sh --help                   # options including --version, --force, and --dry-run
 ```
 
-Requirements: bash, Go >= 1.18, coreutils, util-linux. Optional: binutils (`strip`).
-Tested on Arch Linux and Debian. The script fails safely: verified downloads only,
-temp-dir builds, smoke test before install, checksum-verified copies with automatic
-rollback on failure.
+Requirements: bash, Go >= 1.18, coreutils, and util-linux. Optional: binutils (`strip`). Tested on Arch Linux and Debian.
 
-## Licenses
+The build script fails safely: it uses verified downloads, temporary build directories, smoke tests before installation, checksum-verified copies, and automatic rollback on failure.
 
-The launcher/cleanup/packing sources embedded in `vibe-stick-update.sh` are original
-to this repo. The bundled vibe components are the official `mistralai/mistral-vibe`
-release artifacts, licensed under the Apache License 2.0 (see the upstream repository).
+## Security and privacy
+
+- Upstream artifacts are SHA-256-verified against official release digests before packaging.
+- Release archives are smoke-tested before publication.
+- The distributed `.env` contains no credentials; only commented examples are included.
+- Cleanup utilities remove Vibe credentials and the local extraction cache from the host.
+- API keys stored on a USB stick should be protected like any other credential.
+
+## License
+
+The original launcher, cleanup, packing, and build sources in this repository are licensed under the [Apache License 2.0](./LICENSE).
+
+The bundled Vibe components are official `mistralai/mistral-vibe` release artifacts, also licensed under Apache License 2.0. See the [upstream repository](https://github.com/mistralai/mistral-vibe) for third-party notices.
