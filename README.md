@@ -37,7 +37,7 @@ Run Vibe from a USB stick without a traditional installation. This repository au
 | `vibe-cli-linux-amd64` | Linux x86-64 portable launcher (glibc >= 2.28). On vfat sticks mounted with `showexec`, extension-less files are not executable, so run `chmod +x` after copying to a Linux disk. |
 | `cleanup-credentials.exe` / `cleanup-credentials.sh` | Remove Vibe credentials from the host, including OS keyring services `ai.mistral.vibe`, `ai.mistral.vibe.oidc`, and legacy `vibe`, plus `~/.vibe` credential files and the extraction cache. |
 | `update.sh` | Linux script that updates the stick to the latest GitHub release. |
-| `update.ps1` | Windows PowerShell script that updates the stick to the latest GitHub release. |
+| `update.cmd` | Windows CMD script (Windows 7 and later) that updates the stick to the latest GitHub release. |
 | `.env` | Credentials file loaded automatically by both launchers. It ships with commented examples only; explicit shell exports take precedence. |
 | `portable-vibe-cli-X.Y.Z.zip` | All of the above plus `README.md` and `GITHUB.url`, with both updaters included, zipped. Recommended download. |
 
@@ -62,7 +62,7 @@ Run `vibe --setup` or `/login` once to authenticate. By default, tokens and auth
 
 ## Updating from GitHub
 
-The ZIP includes `update.sh` for Linux and `update.ps1` for Windows. They download the fixed latest-release archive and its SHA-256 file from GitHub, verify the checksum, and replace the portable files. Existing `.env` and `.vibe` data is preserved.
+The ZIP includes `update.sh` for Linux and `update.cmd` for Windows. They download the fixed latest-release archive and its SHA-256 file from GitHub, verify the checksum, and replace the portable files. Existing `.env` and `.vibe` data is preserved.
 
 **Linux:**
 
@@ -72,13 +72,13 @@ bash update.sh
 
 Requirements: `curl` or `wget`, `sha256sum` or `shasum`, and `unzip` or `python3`.
 
-**Windows PowerShell:**
+**Windows CMD (Windows 7 and later):**
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\update.ps1
+```bat
+cmd /c update.cmd
 ```
 
-Requirement: PowerShell 5 or later.
+Uses the PowerShell and Windows Shell components included with Windows; PowerShell 5 or later is not required. On Windows 7, install current Windows/.NET security updates so GitHub's TLS 1.2 requirement is supported.
 
 The release also publishes `portable-vibe-cli-latest.zip` and `portable-vibe-cli-latest.zip.sha256` as fixed-name assets for the updaters.
 

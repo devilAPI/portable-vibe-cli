@@ -15,6 +15,9 @@ on:
     branches: [main]
     paths:
       - 'vibe-stick-update.sh'
+      - 'update.sh'
+      - 'update.cmd'
+      - 'README.md'
       - '.github/workflows/build-release.yml'
 
 permissions:
@@ -107,7 +110,7 @@ jobs:
           printf '[InternetShortcut]\nURL=https://github.com/%s\n' "$REPO" > GITHUB.url
           zip -q -r "$RUNNER_TEMP/portable-vibe-cli-$VER.zip" \
             vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh .env \
-            README.md GITHUB.url update.sh update.ps1
+            README.md GITHUB.url update.sh update.cmd
           cp "$RUNNER_TEMP/portable-vibe-cli-$VER.zip" "$RUNNER_TEMP/portable-vibe-cli-latest.zip"
           sha256sum "$RUNNER_TEMP/portable-vibe-cli-latest.zip" | awk '{print $1}' > "$RUNNER_TEMP/portable-vibe-cli-latest.zip.sha256"
           ls -la "$RUNNER_TEMP"/*.zip "$RUNNER_TEMP"/*.sha256
@@ -131,7 +134,7 @@ jobs:
           - \`.env\` — stick credentials file; save \`MISTRAL_API_KEY=...\` for legacy API-key auth (ignored by stick OIDC mode)
             (GitHub renames this asset to \`default.env\` on download — rename it back to \`.env\`;
             the zip contains it with the correct name)
-          - \`portable-vibe-cli-$VER.zip\` — all of the above plus \`README.md\`, \`GITHUB.url\`, \`update.sh\`, and \`update.ps1\`, zipped (recommended download)
+          - \`portable-vibe-cli-$VER.zip\` — all of the above plus \`README.md\`, \`GITHUB.url\`, \`update.sh\`, and \`update.cmd\`, zipped (recommended download)
           - \`portable-vibe-cli-latest.zip\` — fixed-name latest-release archive used by the updaters
           - \`portable-vibe-cli-latest.zip.sha256\` — SHA-256 checksum for updater verification
 

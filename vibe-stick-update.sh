@@ -13,7 +13,7 @@
 #   cleanup-credentials.exe    Windows credential cleanup
 #   cleanup-credentials.sh     Linux/macOS credential cleanup
 #   update.sh                  Linux update-to-latest-from-GitHub script
-#   update.ps1                 Windows PowerShell update script
+#   update.cmd                 Windows CMD update script (Windows 7 and later)
 #   .env                       stick credentials file (examples, inert)
 #
 # Tested on Arch Linux and Debian. The Windows launcher automatically
@@ -176,7 +176,7 @@ fi
 # ---- work dir, lock, exit trap ---------------------------------------------
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/vibe-stick-update.XXXXXX")
 PHASE=build
-FILES="vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh update.sh update.ps1 .env"
+FILES="vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh update.sh update.cmd .env"
 
 on_exit() {
   rc=$?
@@ -1819,8 +1819,8 @@ echo "==> building launchers (Go, offline)"
 echo "==> assembling single-file binaries"
 "$PK" append "$WORK/launcher-linux" "$WORK/payload-linux.zip" "$WORK/vibe-cli-linux-amd64"
 "$PK" append "$WORK/launcher-windows.exe" "$WORK/payload-windows.zip" "$WORK/vibe-cli.exe"
-cp "$SCRIPT_DIR/update.sh" "$SCRIPT_DIR/update.ps1" "$WORK/"
-chmod 755 "$WORK/vibe-cli-linux-amd64" "$WORK/vibe-cli.exe" "$WORK/update.sh" "$WORK/update.ps1"
+cp "$SCRIPT_DIR/update.sh" "$SCRIPT_DIR/update.cmd" "$WORK/"
+chmod 755 "$WORK/vibe-cli-linux-amd64" "$WORK/vibe-cli.exe" "$WORK/update.sh" "$WORK/update.cmd"
 
 echo "==> building cleanup tool"
 (cd "$SRC/cleanup" && go mod init vibe-cleanup >/dev/null 2>&1 || true)

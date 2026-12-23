@@ -61,14 +61,14 @@ fi
 chmod +x "$WORK/extract/vibe-cli-linux-amd64" \
   "$WORK/extract/cleanup-credentials.sh" "$WORK/extract/update.sh" 2>/dev/null || true
 
-for required in vibe-cli.exe vibe-cli-linux-amd64 update.sh update.ps1; do
+for required in vibe-cli.exe vibe-cli-linux-amd64 update.sh update.cmd; do
   if [ ! -f "$WORK/extract/$required" ]; then
     echo "error: release ZIP is missing $required" >&2
     exit 1
   fi
 done
 
-files=(vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh README.md GITHUB.url update.sh update.ps1 .env)
+files=(vibe-cli.exe vibe-cli-linux-amd64 cleanup-credentials.exe cleanup-credentials.sh README.md GITHUB.url update.sh update.cmd .env)
 mkdir -p "$WORK/backup"
 installed=()
 
