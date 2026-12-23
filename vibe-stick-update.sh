@@ -15,9 +15,9 @@
 #   .env                       stick credentials file (examples, inert)
 #
 # Tested on Arch Linux and Debian. The Windows launcher automatically
-# defaults VIBE_CLI_OIDC_ENABLED=0 (OIDC sign-in disabled, API-key auth);
-# both launchers load the stick's .env file at startup so a saved token
-# logs in automatically.
+# retains a legacy Windows API-key default for older payloads; Mistral Vibe
+# 3.2.8 uses OIDC by default. Set VIBE_CLI_PORTABLE_STICK_LOGIN=1 in .env for
+# stick-local OIDC tokens and device login. Both launchers load .env at startup.
 #
 # Usage:
 #   ./vibe-stick-update.sh [STICK_DIR] [options]
@@ -601,6 +601,10 @@ import (
 // variables up via os.Environ().
 func init() {
 	loadStickEnvFile()
+	if err := configureStickLogin(); err != nil {
+		fmt.Fprintf(os.Stderr, "vibe-cli: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 // loadStickEnvFile reads KEY=VALUE lines from the .env file sitting next to
@@ -665,6 +669,67 @@ func loadStickEnvFile() {
 	}
 }
 
+// configureStickLogin enables the opt-in, self-contained OIDC mode. The
+// default VIBE_HOME is a .vibe directory next to the launcher, so tokens and
+// auth state stay on the stick instead of the host. An explicit VIBE_HOME is
+// respected, with relative paths resolved from the launcher directory.
+func configureStickLogin() error {
+	if !stickLoginEnabled() {
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("locate launcher for stick login: %w", err)
+	}
+	home := os.Getenv("VIBE_HOME")
+	if home == "" {
+		home = filepath.Join(filepath.Dir(exe), ".vibe")
+	}
+	if !filepath.IsAbs(home) {
+		home = filepath.Join(filepath.Dir(exe), home)
+	}
+	home = filepath.Clean(home)
+	if err := os.Setenv("VIBE_HOME", home); err != nil {
+		return fmt.Errorf("set VIBE_HOME: %w", err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return fmt.Errorf("create stick VIBE_HOME %s: %w", home, err)
+	}
+	_ = os.Chmod(home, 0o700) // best effort on filesystems without POSIX modes
+	if err := os.Setenv("VIBE_TOKEN_STORE", "file"); err != nil {
+		return fmt.Errorf("set VIBE_TOKEN_STORE: %w", err)
+	}
+	// 3.2.8 ignores the old OIDC kill-switch for registered issuers. Setting
+	// this to 1 also keeps the mode compatible with older portable payloads.
+	if err := os.Setenv("VIBE_CLI_OIDC_ENABLED", "1"); err != nil {
+		return fmt.Errorf("set VIBE_CLI_OIDC_ENABLED: %w", err)
+	}
+	if os.Getenv("VIBE_CLI_OIDC_FLOW") == "" {
+		if err := os.Setenv("VIBE_CLI_OIDC_FLOW", "device"); err != nil {
+			return fmt.Errorf("set VIBE_CLI_OIDC_FLOW: %w", err)
+		}
+	}
+	// Explicit API-key settings otherwise take precedence over OIDC in 3.2.8.
+	if err := os.Unsetenv("MISTRAL_API_KEY"); err != nil {
+		return fmt.Errorf("clear MISTRAL_API_KEY: %w", err)
+	}
+	if err := os.Unsetenv("VIBE_AUTH_MECHANISM"); err != nil {
+		return fmt.Errorf("clear VIBE_AUTH_MECHANISM: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "vibe-cli: stick OIDC login enabled; VIBE_HOME=%s\n", home)
+	fmt.Fprintln(os.Stderr, "vibe-cli: warning: file-backed OIDC tokens are not encrypted; protect the USB stick")
+	return nil
+}
+
+func stickLoginEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("VIBE_CLI_PORTABLE_STICK_LOGIN"))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 func validEnvKey(k string) bool {
 	if k == "" {
 		return false
@@ -694,22 +759,20 @@ import (
 	"os"
 )
 
-// init disables OIDC browser sign-in by default on Windows, where the OIDC
-// sign-in flow is broken: vibe then uses API-key auth (MISTRAL_API_KEY, e.g.
-// saved in the stick's .env). This runs after envfile.go (lexical init order
-// within the package), so a VIBE_CLI_OIDC_ENABLED entry in the stick's .env
-// or an explicit export always wins over this default.
+// init retains the portable launcher's legacy Windows default for older
+// payloads. Mistral Vibe 3.2.8 ignores this kill-switch for registered Mistral
+// issuers and uses OIDC by default. Stick login mode sets the variable to 1
+// before this init runs for compatibility with older payloads.
 //
-// Semantics (vibe/setup/auth/_oidc_config.py): the variable is disabled when
-// its value is "0", "false", "no" or "off"; unset/empty means ENABLED. Set
-// VIBE_CLI_OIDC_ENABLED=1 to re-enable OIDC sign-in on Windows.
+// Older Vibe versions disable OIDC when the variable is "0", "false", "no" or
+// "off"; unset/empty means ENABLED. The 3.2.8 kill-switch is removed and ignored.
 func init() {
 	if _, exists := os.LookupEnv("VIBE_CLI_OIDC_ENABLED"); exists {
 		return
 	}
 	if err := os.Setenv("VIBE_CLI_OIDC_ENABLED", "0"); err == nil {
 		if os.Getenv("VIBE_CLI_PORTABLE_DEBUG") != "" {
-			fmt.Fprintln(os.Stderr, "vibe-cli: Windows default: VIBE_CLI_OIDC_ENABLED=0 (OIDC sign-in disabled; set VIBE_CLI_OIDC_ENABLED=1 to re-enable)")
+			fmt.Fprintln(os.Stderr, "vibe-cli: Windows legacy default: VIBE_CLI_OIDC_ENABLED=0 (older Vibe uses API-key auth; 3.2.8 uses OIDC)")
 		}
 	}
 }
@@ -1641,12 +1704,15 @@ cat > "$WORK/.env" <<'__VIBE_EMBED_13__'
 # Mistral API key - create one at https://console.mistral.ai/api-keys :
 # MISTRAL_API_KEY=paste_your_key_here
 #
-# Optional: force API-key auth even on machines where OIDC sign-in works:
+# Optional: force legacy API-key auth (ignored by stick OIDC mode):
 # VIBE_AUTH_MECHANISM=api_key
 #
-# Optional: disable OIDC browser sign-in (already the automatic default on
-# Windows; uncomment to also disable it on Linux):
-# VIBE_CLI_OIDC_ENABLED=0
+# Optional: persist OIDC login on this stick (off by default). When enabled,
+# the launcher uses .vibe next to the launcher for VIBE_HOME, file-backed
+# tokens, OIDC, and device flow by default. It clears API-key overrides.
+# WARNING: file-backed tokens are not encrypted and may be readable by anyone
+# with access to the stick. Keep the stick secure.
+# VIBE_CLI_PORTABLE_STICK_LOGIN=1
 #
 # Optional: keep the extracted app cache after closing Vibe. By default the
 # per-run cache is removed on exit; uncomment to retain it for faster repeats:
@@ -1845,8 +1911,8 @@ for f in $FILES; do
 done
 echo
 echo "Safe to unmount. Notes:"
-echo "  - Windows: vibe-cli.exe now defaults to VIBE_CLI_OIDC_ENABLED=0"
-echo "    (OIDC sign-in disabled, API-key auth). Set VIBE_CLI_OIDC_ENABLED=1"
-echo "    in the environment or the stick's .env to re-enable it."
-echo "  - Both launchers load the stick's .env at startup: save a token"
-echo "    there (MISTRAL_API_KEY=...) to log in automatically."
+echo "  - Windows: the launcher retains a legacy API-key default for older payloads."
+echo "    Mistral Vibe 3.2.8 uses OIDC by default. For stick-local OIDC tokens,"
+echo "    set VIBE_CLI_PORTABLE_STICK_LOGIN=1 in the stick's .env."
+echo "  - Both launchers load the stick's .env at startup. Stick OIDC mode"
+echo "    clears API-key overrides; use /login or vibe --setup to authenticate."
